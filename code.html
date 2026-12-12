@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <!-- iPad mini フルスクリーン（PWA風）起動用メタタグ -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="家族ポータル">
+  <title>家族ポータル｜パパ・ママ・賢志・瑛麻</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Zen Maru Gothic', sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background-color: #FAF6F0; color: #3D352E; overflow: hidden; user-select: none; }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 12px); }
+    .hide-scroll::-webkit-scrollbar { display: none; }
+    .hide-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+    .fade-in { animation: fadeIn 0.35s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .bg-slide { transition: background 1.2s ease-in-out; }
+    .bmsg-badge { background: linear-gradient(135deg, #F59E0B, #D97706); color: white; }
+    .bmsg-card { border: 2px solid #F59E0B; background: #FFFBEB; }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+  <!-- メインコンテンツエリア -->
+  <main id="app-content" class="flex-1 overflow-y-auto hide-scroll relative">
+    <!-- 各ビューがJSでここに描画されます -->
+  </main>
+
+  <!-- 下部固定タブバー（ドック） -->
+  <nav class="bg-white/95 backdrop-blur-md border-t border-amber-200/70 px-2 py-2 flex items-center justify-around shadow-lg safe-bottom z-40">
+    <button onclick="switchTab('home')" data-tab="home" class="tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold transition">
+      <span class="text-xl mb-0.5">🏠</span><span>ホーム</span>
+    </button>
+    <button onclick="switchTab('calendar')" data-tab="calendar" class="tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold transition">
+      <span class="text-xl mb-0.5">📅</span><span>予定</span>
+    </button>
+    <button onclick="switchTab('quiz')" data-tab="quiz" class="tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold transition">
+      <span class="text-xl mb-0.5">❓</span><span>クイズ</span>
+    </button>
+    <button onclick="switchTab('tv')" data-tab="tv" class="tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold transition">
+      <span class="text-xl mb-0.5">📺</span><span>番組表</span>
+    </button>
+    <button onclick="switchTab('shopping')" data-tab="shopping" class="tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold transition">
+      <span class="text-xl mb-0.5">🛒</span><span>買い物</span>
+    </button>
+    <button onclick="switchTab('note')" data-tab="note" class="tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold transition">
+      <span class="text-xl mb-0.5">💌</span><span>ノート</span>
+    </button>
+    <button onclick="switchTab('photos')" data-tab="photos" class="tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold transition">
+      <span class="text-xl mb-0.5">🖼️</span><span>写真</span>
+    </button>
+  </nav>
+
+  <!-- モーダル（時間割 / Tapoカメラ） -->
+  <div id="modal-overlay" class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div id="modal-body" class="bg-[#FAF6F0] rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 relative fade-in"></div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 bg-[#3D352E] text-white px-5 py-2.5 rounded-full text-sm font-bold shadow-xl hidden z-50"></div>
+
+  <script>
+    // ====== 初期データ・状態管理 ======
+    const DEFAULT_STATE = {
+      activeTab: 'home',
+      tvView: 'pickup', // pickup | grid
+      bmsgOnly: false,
+      noteView: 'active', // active | archive
+      noteAuthorFilter: '全員',
+      noteDateFrom: '',
+      noteDateTo: '',
+      photoAlbum: 'all',
+      slideIdx: 0,
+      slidePaused: false,
+      stamps: { 'パパ': 3, 'ママ': 4, '賢志': 6, '瑛麻': 7 },
+      shopping: [
+        { id: 1, text: '牛乳（1L）', done: false },
+        { id: 2, text: '卵（10個入り）', done: false },
+        { id: 3, text: '食パン（6枚切り）', done: true }
+      ],
+      notes: [
+        { id: 101, author: 'ママ', mood: '🙏 ありがとう', text: '賢志、昨日お風呂掃除してくれて助かったよ！', date: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString() },
+        { id: 102, author: '瑛麻', mood: '✨ うれしい', text: '今日の給食のプリンおいしかった！', date: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString() },
+        { id: 103, author: 'パパ', mood: '📣 応援', text: '週末のサッカーの試合、みんなで応援行くよ。', date: new Date(Date.now() - 1000 * 60 * 60 * 24 * 6).toISOString() }
+      ],
+      alarms: [
+        { id: 1, time: '06:45', label: '朝の準備（月〜金）', enabled: true },
+        { id: 2, time: '20:30', label: 'はみがき・寝る準備', enabled: true }
+      ],
+      timerEnd: null,
+      timerLabel: ''
+    };
+
+    const SLIDES = [
+      { title: '最新の写真：公園でお散歩', date: '2026年12月', grad: 'linear-gradient(135deg, #2D4A3E 0%, #5B7E68 50%, #D99B52 100%)' },
+      { title: '1年前の今頃：クリスマスツリー飾り付け', date: '2025年12月', grad: 'linear-gradient(135deg, #5C3A2E 0%, #9E5B40 50%, #E0A96D 100%)' },
+      { title: '最新の写真：賢志・瑛麻のお手伝い', date: '2026年11月', grad: 'linear-gradient(135deg, #334155 0%, #64748B 50%, #C88A55 100%)' },
+      { title: '2年前の今頃：太宰府へお出かけ', date: '2024年12月', grad: 'linear-gradient(135deg, #4A3B32 0%, #8C6D53 50%, #C7B198 100%)' }
+    ];
+
+    const TV_PROGRAMS = [
+      { ch: 'FBS', time: '19:00', title: '音楽特番 冬のスペシャルライブ', cast: 'BE:FIRST, ほか', genre: '音楽', bmsg: true },
+      { ch: 'TNC', time: '20:00', title: '福岡グルメ旅！冬の鍋特集', cast: '地元タレント', genre: 'バラエティ', bmsg: false },
+      { ch: 'RKB', time: '21:00', title: '土曜ナイトトーク', cast: 'MAZZEL (出演)', genre: 'トーク', bmsg: true },
+      { ch: 'KBC', time: '22:00', title: '最新エンタメニュース', cast: 'HANA コメント出演', genre: '音楽', bmsg: true },
+      { ch: 'NHK総合', time: '19:30', title: '九州の自然・冬の阿蘇', cast: 'ナレーション', genre: 'ドキュメンタリー', bmsg: false },
+      { ch: 'TVQ', time: '20:00', title: '週末ファミリー映画', cast: 'アニメ作品', genre: '映画', bmsg: false }
+    ];
+
+    const QUIZZES = [
+      { q: 'パンはパンでも、食べられないパンは？', a: 'フライパン', hint: 'キッチンで料理をするときに使うよ。' },
+      { q: 'いつも文句を言っている動物は？', a: 'うし', hint: '「もう〜！」って鳴くよ。' },
+      { q: '切っても切っても血が出ないものは？', a: 'トランプ', hint: 'カードゲームで使うよ。「カードを切る」って言うね。' },
+      { q: '福岡名物のラーメンで、よく使われるスープは？', a: 'とんこつ', hint: '白っぽくてこってりした、豚の骨からとったスープだよ。' }
+    ];
+
+    let state = JSON.parse(localStorage.getItem('family_portal_v2')) || DEFAULT_STATE;
+    let quizIdx = 0;
+    let quizScores = { '賢志': 0, '瑛麻': 0, 'パパママ': 0 };
+    let quizMode = 'quick';
+    let quizHintShown = false;
+
+    function saveState() {
+      localStorage.setItem('family_portal_v2', JSON.stringify(state));
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2400);
+    }
+
+    function closeModal() {
+      const ov = document.getElementById('modal-overlay');
+      ov.classList.add('hidden');
+      ov.classList.remove('flex');
+    }
+
+    document.getElementById('modal-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-overlay') closeModal();
+    });
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      saveState();
+      render();
+    }
+
+    function updateNavActive() {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === state.activeTab;
+        btn.className = active
+          ? 'tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold bg-[#E07A5F] text-white shadow-sm transition'
+          : 'tab-btn flex flex-col items-center px-3 py-1.5 rounded-2xl text-xs font-bold text-[#6E6156] hover:bg-amber-100/70 transition';
+      });
+    }
+
+    // ====== 1. ホーム画面（時計モード＋NAS写真背景＋下部カメラ） ======
+    function renderHome() {
+      const slide = SLIDES[state.slideIdx % SLIDES.length];
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+      const dateStr = now.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+
+      return `
+        <div class="h-full w-full relative flex flex-col justify-between p-6 text-white bg-slide" style="background: ${slide.grad};">
+          <!-- 上部ステータス＆NAS情報 -->
+          <div class="flex items-center justify-between">
+            <div class="bg-black/25 backdrop-blur-md px-4 py-1.5 rounded-full text-xs flex items-center gap-2">
+              <span>📷 NASスライドショー:</span>
+              <span class="font-bold">${slide.title} (${slide.date})</span>
+              <button onclick="toggleSlidePause()" class="ml-1 underline">${state.slidePaused ? '再開' : '一時停止'}</button>
+            </div>
+            <div class="bg-black/25 backdrop-blur-md px-4 py-1.5 rounded-full text-xs font-bold">
+              ☀️ 福岡・春日市 13℃ / 晴れ
+            </div>
+          </div>
+
+          <!-- 中央：時計＆タイマー -->
+          <div class="text-center my-auto">
+            <div id="clock-date" class="text-xl md:text-2xl opacity-90 font-medium mb-1">${dateStr}</div>
+            <div id="clock-time" class="text-7xl md:text-8xl font-bold tracking-wider drop-shadow-md">${timeStr}</div>
+
+            <!-- ゲームタイマー＆アラームプリセット -->
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
+              <button onclick="startQuickTimer(30, 'ゲーム時間')" class="bg-white/20 hover:bg-white/30 backdrop-blur-md px-4 py-2 rounded-full text-sm font-bold transition">🎮 ゲーム30分</button>
+              <button onclick="startQuickTimer(60, 'ゲーム時間')" class="bg-white/20 hover:bg-white/30 backdrop-blur-md px-4 py-2 rounded-full text-sm font-bold transition">🎮 ゲーム1時間</button>
+              <button onclick="openAlarmModal()" class="bg-white/20 hover:bg-white/30 backdrop-blur-md px-4 py-2 rounded-full text-sm font-bold transition">⏰ アラーム設定</button>
+            </div>
+            <div id="timer-display" class="mt-3 text-lg font-bold text-amber-200 min-h-[28px]"></div>
+          </div>
+
+          <!-- 下部：Tapo監視カメラ切替（控えめに配置） -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-black/25 backdrop-blur-md px-4 py-3 rounded-2xl">
+            <div class="text-xs opacity-90 font-bold">📹 Tapoカメラ</div>
+            <div class="flex gap-2">
+              <button onclick="openCamera('庭')" class="bg-white/20 hover:bg-white/35 px-3 py-1.5 rounded-xl text-xs font-bold transition">庭</button>
+              <button onclick="openCamera('駐車場')" class="bg-white/20 hover:bg-white/35 px-3 py-1.5 rounded-xl text-xs font-bold transition">駐車場</button>
+              <button onclick="openCamera('玄関')" class="bg-white/20 hover:bg-white/35 px-3 py-1.5 rounded-xl text-xs font-bold transition">玄関</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function toggleSlidePause() {
+      state.slidePaused = !state.slidePaused;
+      render();
+    }
+
+    function startQuickTimer(mins, label) {
+      state.timerEnd = Date.now() + mins * 60 * 1000;
+      state.timerLabel = label;
+      saveState();
+      showToast(`${label}タイマー（${mins}分）を開始しました`);
+      updateClock();
+    }
+
+    function openAlarmModal() {
+      const body = document.getElementById('modal-body');
+      body.innerHTML = `
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-xl font-bold">⏰ 繰り返しアラーム</h2>
+          <button onclick="closeModal()" class="text-2xl leading-none">×</button>
+        </div>
+        <div class="space-y-2 mb-4">
+          ${state.alarms.map(a => `
+            <div class="flex items-center justify-between bg-white p-3 rounded-2xl shadow-sm">
+              <div>
+                <div class="text-lg font-bold">${a.time}</div>
+                <div class="text-xs text-gray-500">${a.label}</div>
+              </div>
+              <input type="checkbox" ${a.enabled ? 'checked' : ''} onchange="toggleAlarm(${a.id})" class="w-5 h-5 accent-[#E07A5F]">
+            </div>
+          `).join('')}
+        </div>
+        <button onclick="closeModal()" class="w-full py-2.5 bg-[#E07A5F] text-white rounded-2xl font-bold">閉じる</button>
+      `;
+      const ov = document.getElementById('modal-overlay');
+      ov.classList.remove('hidden'); ov.classList.add('flex');
+    }
+
+    function toggleAlarm(id) {
+      const a = state.alarms.find(x => x.id === id);
+      if (a) a.enabled = !a.enabled;
+      saveState();
+    }
+
+    function openCamera(name) {
+      const body = document.getElementById('modal-body');
+      body.innerHTML = `
+        <div class="flex justify-between items-center mb-3">
+          <h2 class="text-xl font-bold">📹 Tapoカメラ：${name}</h2>
+          <button onclick="closeModal()" class="text-2xl leading-none">×</button>
+        </div>
+        <div class="bg-gray-900 text-white rounded-2xl h-64 flex flex-col items-center justify-center relative overflow-hidden">
+          <div class="absolute top-3 left-3 bg-red-600 text-[10px] font-bold px-2 py-0.5 rounded-full">● LIVE（モック表示）</div>
+          <div class="text-4xl mb-2">🏡</div>
+          <div class="text-sm opacity-80">「${name}」のライブ映像プレビュー</div>
+          <div class="text-[11px] opacity-60 mt-1">※実運用時はgo2rtc / Tapoアプリ連携で表示</div>
+        </div>
+        <div class="flex gap-2 mt-4">
+          <button onclick="openCamera('庭')" class="flex-1 py-2 rounded-xl font-bold text-sm ${name==='庭'?'bg-[#E07A5F] text-white':'bg-white'}">庭</button>
+          <button onclick="openCamera('駐車場')" class="flex-1 py-2 rounded-xl font-bold text-sm ${name==='駐車場'?'bg-[#E07A5F] text-white':'bg-white'}">駐車場</button>
+          <button onclick="openCamera('玄関')" class="flex-1 py-2 rounded-xl font-bold text-sm ${name==='玄関'?'bg-[#E07A5F] text-white':'bg-white'}">玄関</button>
+        </div>
+      `;
+      const ov = document.getElementById('modal-overlay');
+      ov.classList.remove('hidden'); ov.classList.add('flex');
+    }
+
+    // ====== 2. カレンダー・時間割・お手伝いスタンプ ======
+    function renderCalendar() {
+      return `
+        <div class="p-5 max-w-4xl mx-auto space-y-5 fade-in">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <h1 class="text-2xl font-bold">📅 家族の予定・お手伝い</h1>
+            <div class="flex gap-2">
+              <button onclick="openTimetable('賢志')" class="bg-[#81B29A] text-white px-4 py-2 rounded-2xl text-sm font-bold shadow-sm">賢志の時間割</button>
+              <button onclick="openTimetable('瑛麻')" class="bg-[#E07A5F] text-white px-4 py-2 rounded-2xl text-sm font-bold shadow-sm">瑛麻の時間割</button>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="bg-white p-4 rounded-3xl shadow-sm">
+              <h2 class="font-bold text-base mb-3">🗓️ 今週の予定</h2>
+              <ul class="space-y-2 text-sm">
+                <li class="p-2.5 bg-amber-50 rounded-xl"><span class="font-bold text-[#E07A5F]">今日</span> 瑛麻 ピアノ教室（16:00）</li>
+                <li class="p-2.5 bg-emerald-50 rounded-xl"><span class="font-bold text-[#81B29A]">明日</span> 賢志 サッカー練習（9:00）</li>
+                <li class="p-2.5 bg-blue-50 rounded-xl"><span class="font-bold text-blue-600">週末</span> 佐賀・熊本・大分ドライブ候補</li>
+              </ul>
+            </div>
+
+            <div class="bg-white p-4 rounded-3xl shadow-sm">
+              <h2 class="font-bold text-base mb-3">🌟 お手伝い記録スタンプ</h2>
+              <div class="grid grid-cols-2 gap-2">
+                ${Object.entries(state.stamps).map(([name, count]) => `
+                  <button onclick="addStamp('${name}')" class="p-3 bg-[#FAF6F0] hover:bg-amber-100 rounded-2xl flex items-center justify-between transition">
+                    <span class="font-bold text-sm">${name}</span>
+                    <span class="bg-white px-2.5 py-1 rounded-full text-xs font-bold text-[#D97706]">⭐ ${count}</span>
+                  </button>
+                `).join('')}
+              </div>
+              <p class="text-[11px] text-gray-500 mt-2">※名前をタップするとスタンプが+1貯まります</p>
+            </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-3xl shadow-sm">
+            <h2 class="font-bold text-base mb-2">🚗 福岡周辺（福岡・佐賀・熊本・山口・大分）イベント</h2>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <span class="bg-amber-100 px-3 py-1.5 rounded-full">【福岡】冬イルミネーション特集</span>
+              <span class="bg-emerald-100 px-3 py-1.5 rounded-full">【佐賀】バルーン・グルメマルシェ</span>
+              <span class="bg-orange-100 px-3 py-1.5 rounded-full">【大分】温泉・ファミリーイベント</span>
+              <span class="bg-blue-100 px-3 py-1.5 rounded-full">【熊本】城下町フェスタ</span>
+              <span class="bg-pink-100 px-3 py-1.5 rounded-full">【山口】海峡マーケット</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function addStamp(name) {
+      state.stamps[name] = (state.stamps[name] || 0) + 1;
+      saveState();
+      showToast(`${name}にお手伝いスタンプを1つ追加！`);
+      render();
+    }
+
+    function openTimetable(child) {
+      const body = document.getElementById('modal-body');
+      const rows = child === '賢志'
+        ? [['1', '国語', '算数', '理科', '社会', '体育'], ['2', '算数', '国語', '英語', '音楽', '図工'], ['3', '理科', '図工', '国語', '算数', '総合']]
+        : [['1', 'こくご', 'さんすう', 'せいかつ', 'おんがく', 'たいいく'], ['2', 'さんすう', 'こくご', 'ずこう', 'さんすう', 'こくご'], ['3', 'たいいく', 'おんがく', 'こくご', 'せいかつ', 'どうとく']];
+      body.innerHTML = `
+        <div class="flex justify-between items-center mb-3">
+          <h2 class="text-xl font-bold">📄 今週の時間割（${child}）</h2>
+          <button onclick="closeModal()" class="text-2xl leading-none">×</button>
+        </div>
+        <div class="bg-white rounded-2xl p-3 overflow-x-auto">
+          <table class="w-full text-center text-sm border-collapse">
+            <thead>
+              <tr class="bg-amber-100"><th class="p-2">限</th><th class="p-2">月</th><th class="p-2">火</th><th class="p-2">水</th><th class="p-2">木</th><th class="p-2">金</th></tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `<tr class="border-t">${r.map(c => `<td class="p-2 font-medium">${c}</td>`).join('')}</tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-[11px] text-gray-500 mt-2">※実運用時は小学校のPDF時間割を自動表示する枠になります。</p>
+      `;
+      const ov = document.getElementById('modal-overlay');
+      ov.classList.remove('hidden'); ov.classList.add('flex');
+    }
+
+    // ====== 3. おもしろクイズ ======
+    function renderQuiz() {
+      const q = QUIZZES[quizIdx % QUIZZES.length];
+      return `
+        <div class="p-5 max-w-2xl mx-auto space-y-4 fade-in">
+          <div class="flex justify-between items-center">
+            <h1 class="text-2xl font-bold">❓ おもしろクイズ・なぞなぞ</h1>
+            <div class="flex gap-1 bg-white p-1 rounded-full text-xs font-bold shadow-sm">
+              <button onclick="setQuizMode('quick')" class="px-3 py-1 rounded-full ${quizMode==='quick'?'bg-[#E07A5F] text-white':''}">クイック</button>
+              <button onclick="setQuizMode('3pt')" class="px-3 py-1 rounded-full ${quizMode==='3pt'?'bg-[#E07A5F] text-white':''}">3点先取</button>
+            </div>
+          </div>
+
+          ${quizMode === '3pt' ? `
+            <div class="flex justify-around bg-white p-3 rounded-2xl shadow-sm text-sm font-bold">
+              <span>賢志: ${quizScores['賢志']}点</span>
+              <span>瑛麻: ${quizScores['瑛麻']}点</span>
+              <span>パパママ: ${quizScores['パパママ']}点</span>
+            </div>
+          ` : ''}
+
+          <div class="bg-white p-6 rounded-3xl shadow-sm text-center space-y-4">
+            <div class="text-xs font-bold text-[#E07A5F]">第 ${(quizIdx % QUIZZES.length) + 1} 問</div>
+            <div class="text-xl font-bold leading-relaxed">${q.q}</div>
+            ${quizHintShown ? `<div class="bg-amber-50 text-amber-800 p-3 rounded-2xl text-sm">💡 ヒント：${q.hint}</div>` : ''}
+            <div class="flex flex-wrap justify-center gap-2">
+              <button onclick="showQuizHint()" class="px-4 py-2 bg-amber-100 rounded-full text-sm font-bold">ヒントちょうだい</button>
+              <button onclick="alert('正解は「${q.a}」でした！')" class="px-4 py-2 bg-[#81B29A] text-white rounded-full text-sm font-bold">こたえを見る</button>
+              <button onclick="nextQuiz()" class="px-4 py-2 bg-[#E07A5F] text-white rounded-full text-sm font-bold">次の問題へ →</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function setQuizMode(m) { quizMode = m; render(); }
+    function showQuizHint() { quizHintShown = true; render(); }
+    function nextQuiz() { quizIdx++; quizHintShown = false; render(); }
+
+    // ====== 4. テレビ番組表（福岡）ピックアップ / 通常切替 ======
+    function renderTV() {
+      const list = state.bmsgOnly ? TV_PROGRAMS.filter(p => p.bmsg) : TV_PROGRAMS;
+      return `
+        <div class="p-5 max-w-4xl mx-auto space-y-4 fade-in">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <h1 class="text-2xl font-bold">📺 福岡テレビ番組表</h1>
+            <div class="flex gap-2 items-center">
+              <div class="bg-white p-1 rounded-full flex text-xs font-bold shadow-sm">
+                <button onclick="state.tvView='pickup';render()" class="px-3 py-1 rounded-full ${state.tvView==='pickup'?'bg-[#E07A5F] text-white':''}">ピックアップ</button>
+                <button onclick="state.tvView='grid';render()" class="px-3 py-1 rounded-full ${state.tvView==='grid'?'bg-[#E07A5F] text-white':''}">通常番組表</button>
+              </div>
+              <button onclick="state.bmsgOnly=!state.bmsgOnly;render()" class="px-3 py-1.5 rounded-full text-xs font-bold ${state.bmsgOnly?'bmsg-badge shadow':'bg-white text-amber-700 border border-amber-300'}">★ BMSGのみ</button>
+            </div>
+          </div>
+
+          ${state.tvView === 'pickup' ? `
+            <div class="grid md:grid-cols-2 gap-3">
+              ${list.map(p => `
+                <div class="p-4 rounded-2xl shadow-sm ${p.bmsg ? 'bmsg-card' : 'bg-white'}">
+                  <div class="flex justify-between items-center mb-1">
+                    <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-gray-100">${p.ch} / ${p.time}</span>
+                    ${p.bmsg ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bmsg-badge">BMSG 出演</span>' : `<span class="text-[10px] text-gray-500">${p.genre}</span>`}
+                  </div>
+                  <div class="font-bold text-base">${p.title}</div>
+                  <div class="text-xs text-gray-600 mt-1">${p.cast}</div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="bg-white rounded-3xl p-4 shadow-sm overflow-x-auto">
+              <table class="w-full text-xs border-collapse min-w-[520px]">
+                <thead>
+                  <tr class="bg-amber-100">
+                    <th class="p-2 text-left">時間</th><th class="p-2">NHK総合</th><th class="p-2">FBS</th><th class="p-2">TNC</th><th class="p-2">RKB</th><th class="p-2">KBC</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="border-t">
+                    <td class="p-2 font-bold">19:00</td>
+                    <td class="p-2">九州の自然・冬の阿蘇</td>
+                    <td class="p-2 bg-amber-100 font-bold border border-amber-400">★音楽特番 (BE:FIRST)</td>
+                    <td class="p-2">バラエティ特番</td>
+                    <td class="p-2">ニュース</td>
+                    <td class="p-2">福岡グルメ</td>
+                  </tr>
+                  <tr class="border-t">
+                    <td class="p-2 font-bold">21:00</td>
+                    <td class="p-2">ニュースウォッチ</td>
+                    <td class="p-2">ドラマ</td>
+                    <td class="p-2">バラエティ</td>
+                    <td class="p-2 bg-amber-100 font-bold border border-amber-400">★土曜ナイト (MAZZEL)</td>
+                    <td class="p-2">映画</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // ====== 5. 買い物リスト ======
+    function renderShopping() {
+      return `
+        <div class="p-5 max-w-2xl mx-auto space-y-4 fade-in">
+          <h1 class="text-2xl font-bold">🛒 買い物リスト</h1>
+          <div class="flex gap-2">
+            <input id="shop-input" type="text" placeholder="例：牛乳と卵（自動で分かれます）" class="flex-1 bg-white px-4 py-3 rounded-2xl shadow-sm text-sm outline-none">
+            <button onclick="addShopping()" class="bg-[#E07A5F] text-white px-5 py-3 rounded-2xl font-bold text-sm shadow-sm">追加</button>
+          </div>
+          <div class="bg-white rounded-3xl p-4 shadow-sm space-y-2">
+            ${state.shopping.map(item => `
+              <label class="flex items-center gap-3 p-2.5 rounded-xl hover:bg-amber-50 cursor-pointer">
+                <input type="checkbox" ${item.done?'checked':''} onchange="toggleShopping(${item.id})" class="w-5 h-5 accent-[#81B29A]">
+                <span class="text-sm font-medium ${item.done?'line-through text-gray-400':''}">${item.text}</span>
+              </label>
+            `).join('')}
+          </div>
+          <button onclick="clearDoneShopping()" class="text-xs text-gray-500 underline">チェック済みを消す</button>
+        </div>
+      `;
+    }
+
+    function addShopping() {
+      const inp = document.getElementById('shop-input');
+      const val = inp.value.trim();
+      if (!val) return;
+      val.split(/[、,と\s]+/).filter(Boolean).forEach(t => {
+        state.shopping.unshift({ id: Date.now() + Math.random(), text: t, done: false });
+      });
+      saveState();
+      render();
+    }
+
+    function toggleShopping(id) {
+      const it = state.shopping.find(x => x.id === id);
+      if (it) it.done = !it.done;
+      saveState();
+      render();
+    }
+
+    function clearDoneShopping() {
+      state.shopping = state.shopping.filter(x => !x.done);
+      saveState();
+      render();
+    }
+
+    // ====== 6. なんでもノート（新着順・5日自動アーカイブ・フィルター） ======
+    function renderNote() {
+      const now = Date.now();
+      const fiveDays = 5 * 24 * 60 * 60 * 1000;
+      const filtered = state.notes
+        .filter(n => {
+          const isOld = (now - new Date(n.date).getTime()) > fiveDays;
+          if (state.noteView === 'active' && isOld) return false;
+          if (state.noteView === 'archive' && !isOld) return false;
+          if (state.noteAuthorFilter !== '全員' && n.author !== state.noteAuthorFilter) return false;
+          return true;
+        })
+        .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+      return `
+        <div class="p-5 max-w-3xl mx-auto space-y-4 fade-in">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <h1 class="text-2xl font-bold">💌 なんでもノート</h1>
+            <div class="flex gap-1 bg-white p-1 rounded-full text-xs font-bold shadow-sm">
+              <button onclick="state.noteView='active';render()" class="px-3 py-1 rounded-full ${state.noteView==='active'?'bg-[#E07A5F] text-white':''}">最新（5日以内）</button>
+              <button onclick="state.noteView='archive';render()" class="px-3 py-1 rounded-full ${state.noteView==='archive'?'bg-[#E07A5F] text-white':''}">アーカイブ</button>
+            </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-3xl shadow-sm space-y-2">
+            <div class="flex gap-2">
+              <select id="note-author" class="bg-[#FAF6F0] px-3 py-2 rounded-xl text-xs font-bold">
+                <option>パパ</option><option>ママ</option><option>賢志</option><option>瑛麻</option>
+              </select>
+              <select id="note-mood" class="bg-[#FAF6F0] px-3 py-2 rounded-xl text-xs font-bold">
+                <option>🙏 ありがとう</option><option>✨ うれしい</option><option>📣 応援</option><option>💬 お願い</option>
+              </select>
+            </div>
+            <div class="flex gap-2">
+              <input id="note-text" type="text" placeholder="普段言えないことも気軽にどうぞ" class="flex-1 bg-[#FAF6F0] px-4 py-2.5 rounded-2xl text-sm outline-none">
+              <button onclick="addNote()" class="bg-[#81B29A] text-white px-5 py-2.5 rounded-2xl text-sm font-bold">貼る</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 text-xs font-bold">
+            ${['全員','パパ','ママ','賢志','瑛麻'].map(a => `
+              <button onclick="state.noteAuthorFilter='${a}';render()" class="px-3 py-1 rounded-full ${state.noteAuthorFilter===a?'bg-[#3D352E] text-white':'bg-white'}">${a}</button>
+            `).join('')}
+          </div>
+
+          <div class="space-y-2.5">
+            ${filtered.length === 0 ? '<p class="text-sm text-gray-500 text-center py-6">該当するノートはありません。</p>' : filtered.map(n => `
+              <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-[#E07A5F]">
+                <div class="flex justify-between items-center text-xs text-gray-500 mb-1">
+                  <span class="font-bold text-[#3D352E]">${n.author} ・ ${n.mood}</span>
+                  <span>${new Date(n.date).toLocaleDateString('ja-JP')}</span>
+                </div>
+                <div class="text-sm leading-relaxed">${n.text}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function addNote() {
+      const txt = document.getElementById('note-text').value.trim();
+      if (!txt) return;
+      state.notes.unshift({
+        id: Date.now(),
+        author: document.getElementById('note-author').value,
+        mood: document.getElementById('note-mood').value,
+        text: txt,
+        date: new Date().toISOString()
+      });
+      saveState();
+      showToast('ノートを貼りました！');
+      render();
+    }
+
+    // ====== 7. NAS写真ギャラリー ======
+    function renderPhotos() {
+      return `
+        <div class="p-5 max-w-4xl mx-auto space-y-4 fade-in">
+          <h1 class="text-2xl font-bold">🖼️ NAS 家族写真ギャラリー</h1>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            ${SLIDES.map((s, i) => `
+              <button onclick="setHomeSlide(${i})" class="rounded-2xl overflow-hidden shadow-sm text-left bg-white group">
+                <div class="h-28 w-full flex items-end p-2 text-white text-xs font-bold" style="background: ${s.grad};">${s.date}</div>
+                <div class="p-2.5 text-xs font-bold text-[#3D352E]">${s.title}</div>
+              </button>
+            `).join('')}
+          </div>
+          <p class="text-xs text-gray-500">※写真をタップすると、ホーム画面（時計モード）の背景に設定できます。</p>
+        </div>
+      `;
+    }
+
+    function setHomeSlide(idx) {
+      state.slideIdx = idx;
+      saveState();
+      showToast('ホーム背景に設定しました');
+      switchTab('home');
+    }
+
+    // ====== 描画 & 定期更新 ======
+    function render() {
+      const el = document.getElementById('app-content');
+      if (state.activeTab === 'home') el.innerHTML = renderHome();
+      else if (state.activeTab === 'calendar') el.innerHTML = renderCalendar();
+      else if (state.activeTab === 'quiz') el.innerHTML = renderQuiz();
+      else if (state.activeTab === 'tv') el.innerHTML = renderTV();
+      else if (state.activeTab === 'shopping') el.innerHTML = renderShopping();
+      else if (state.activeTab === 'note') el.innerHTML = renderNote();
+      else if (state.activeTab === 'photos') el.innerHTML = renderPhotos();
+      updateNavActive();
+      updateClock();
+    }
+
+    function updateClock() {
+      const tEl = document.getElementById('clock-time');
+      const dEl = document.getElementById('clock-date');
+      const tmEl = document.getElementById('timer-display');
+      const now = new Date();
+      if (tEl) tEl.textContent = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+      if (dEl) dEl.textContent = now.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+      if (tmEl) {
+        if (state.timerEnd && state.timerEnd > Date.now()) {
+          const diff = Math.ceil((state.timerEnd - Date.now()) / 1000);
+          const m = Math.floor(diff / 60);
+          const s = String(diff % 60).padStart(2, '0');
+          tmEl.textContent = `⏳ ${state.timerLabel} 残り ${m}:${s}`;
+        } else if (state.timerEnd) {
+          state.timerEnd = null;
+          saveState();
+          tmEl.textContent = '🔔 タイマー終了！';
+          showToast('タイマーの時間になりました！');
+        } else {
+          tmEl.textContent = '';
+        }
+      }
+    }
+
+    setInterval(updateClock, 1000);
+    setInterval(() => {
+      if (state.activeTab === 'home' && !state.slidePaused) {
+        state.slideIdx = (state.slideIdx + 1) % SLIDES.length;
+        render();
+      }
+    }, 8000);
+
+    render();
+  </script>
+</body>
+</html>
