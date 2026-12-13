@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <!-- スマホ ホーム画面追加（PWA風）用 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="家族管理">
+  <title>家族ポータル｜パパ・ママ用管理（スマホ版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Zen Maru Gothic', sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background-color: #FAF6F0; color: #3D352E; padding-bottom: 84px; }
+    .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 8px) + 8px); }
+    .fade-in { animation: fadeIn 0.25s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    /* トグルスイッチ */
+    .toggle-checkbox:checked { right: 0; border-color: #81B29A; }
+    .toggle-checkbox:checked + .toggle-label { background-color: #81B29A; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 上部ヘッダー -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-amber-200/70 px-4 py-3 flex items-center justify-between shadow-sm">
+    <div>
+      <div class="text-[11px] font-bold text-[#E07A5F]">パパ・ママ専用コントロール</div>
+      <h1 id="page-title" class="text-lg font-bold leading-tight">🛒 買い物リスト</h1>
+    </div>
+    <a href="index.html" class="text-xs font-bold bg-[#FAF6F0] border border-amber-300 px-3 py-1.5 rounded-full text-[#6E6156]">
+      リビング画面へ
+    </a>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main id="app" class="flex-1 p-4 max-w-md w-full mx-auto space-y-4">
+    <!-- JSで描画 -->
+  </main>
+
+  <!-- 下部固定ナビ（片手で押しやすい5タブ） -->
+  <nav class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-amber-200/70 px-1 pt-2 safe-bottom flex justify-around shadow-lg z-40">
+    <button onclick="setTab('shopping')" data-tab="shopping" class="nav-btn flex flex-col items-center py-1 px-2 rounded-xl text-[11px] font-bold w-1/5">
+      <span class="text-xl mb-0.5">🛒</span>買い物
+    </button>
+    <button onclick="setTab('timetable')" data-tab="timetable" class="nav-btn flex flex-col items-center py-1 px-2 rounded-xl text-[11px] font-bold w-1/5">
+      <span class="text-xl mb-0.5">📄</span>時間割
+    </button>
+    <button onclick="setTab('schedule')" data-tab="schedule" class="nav-btn flex flex-col items-center py-1 px-2 rounded-xl text-[11px] font-bold w-1/5">
+      <span class="text-xl mb-0.5">📅</span>予定
+    </button>
+    <button onclick="setTab('alarm')" data-tab="alarm" class="nav-btn flex flex-col items-center py-1 px-2 rounded-xl text-[11px] font-bold w-1/5">
+      <span class="text-xl mb-0.5">⏰</span>アラーム
+    </button>
+    <button onclick="setTab('note')" data-tab="note" class="nav-btn flex flex-col items-center py-1 px-2 rounded-xl text-[11px] font-bold w-1/5">
+      <span class="text-xl mb-0.5">💌</span>ノート
+    </button>
+  </nav>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 bg-[#3D352E] text-white px-5 py-2.5 rounded-full text-xs font-bold shadow-xl hidden z-50 whitespace-nowrap"></div>
+
+  <script>
+    // ====== 状態管理（モック時はlocalStorageで保持） ======
+    const DEFAULT_DATA = {
+      activeTab: 'shopping',
+      activeChild: '賢志',
+      shopping: [
+        { id: 1, text: '牛乳（1L）', done: false },
+        { id: 2, text: '卵（10個入り）', done: false },
+        { id: 3, text: '食パン（6枚切り）', done: true }
+      ],
+      timetables: {
+        '賢志': { fileName: 'kenji_week48.pdf', updatedAt: '2026/12/10 18:20', size: '420 KB', url: null },
+        '瑛麻': { fileName: 'ema_week48.pdf', updatedAt: '2026/12/10 18:22', size: '385 KB', url: null }
+      },
+      schedules: [
+        { id: 1, who: '瑛麻', date: '2026-12-13', time: '16:00', title: 'ピアノ教室' },
+        { id: 2, who: '賢志', date: '2026-12-14', time: '09:00', title: 'サッカー練習' },
+        { id: 3, who: '全員', date: '2026-12-19', time: '10:00', title: '家族でお買い物' }
+      ],
+      alarms: [
+        { id: 1, time: '06:45', label: '朝の準備（月〜金）', enabled: true },
+        { id: 2, time: '20:30', label: 'はみがき・寝る準備', enabled: true }
+      ],
+      notes: [
+        { id: 101, author: 'ママ', mood: '🙏 ありがとう', text: '賢志、昨日お風呂掃除してくれて助かったよ！', date: new Date().toISOString() },
+        { id: 102, author: 'パパ', mood: '📣 応援', text: '週末のサッカーの試合、みんなで応援行くよ。', date: new Date(Date.now() - 86400000).toISOString() }
+      ]
+    };
+
+    let data = JSON.parse(localStorage.getItem('family_portal_mobile_v1')) || DEFAULT_DATA;
+
+    function save() {
+      // PDFの一時URLは保存しない
+      const toSave = JSON.parse(JSON.stringify(data));
+      if (toSave.timetables['賢志']) toSave.timetables['賢志'].url = null;
+      if (toSave.timetables['瑛麻']) toSave.timetables['瑛麻'].url = null;
+      localStorage.setItem('family_portal_mobile_v1', JSON.stringify(toSave));
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    function setTab(tab) {
+      data.activeTab = tab;
+      save();
+      render();
+    }
+
+    // ====== 1. 買い物リスト ======
+    function viewShopping() {
+      return `
+        <div class="space-y-4 fade-in">
+          <div class="bg-white p-3 rounded-3xl shadow-sm space-y-2">
+            <input id="shop-input" type="text" placeholder="例：牛乳と卵とトイレットペーパー"
+              class="w-full bg-[#FAF6F0] px-4 py-3.5 rounded-2xl text-base outline-none focus:ring-2 focus:ring-[#E07A5F]">
+            <button onclick="addShopping()"
+              class="w-full bg-[#E07A5F] text-white py-3.5 rounded-2xl font-bold text-base shadow-sm active:scale-[0.98] transition">
+              ＋ リストに追加する
+            </button>
+          </div>
+
+          <div class="bg-white rounded-3xl p-3 shadow-sm divide-y divide-amber-100">
+            ${data.shopping.length === 0 ? '<p class="text-center text-sm text-gray-400 py-8">リストは空です</p>' :
+              data.shopping.map(item => `
+                <label class="flex items-center gap-3.5 py-3.5 px-2 active:bg-amber-50 rounded-xl cursor-pointer">
+                  <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleShop(${item.id})"
+                    class="w-6 h-6 accent-[#81B29A] rounded-lg shrink-0">
+                  <span class="text-base font-medium flex-1 ${item.done ? 'line-through text-gray-400' : ''}">${item.text}</span>
+                </label>
+              `).join('')
+            }
+          </div>
+
+          ${data.shopping.some(x => x.done) ? `
+            <button onclick="clearDoneShop()" class="w-full py-3 rounded-2xl text-sm font-bold text-gray-500 bg-white/70 border border-gray-200">
+              チェック済みをまとめて消す
+            </button>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function addShopping() {
+      const el = document.getElementById('shop-input');
+      const val = el.value.trim();
+      if (!val) return;
+      const items = val.split(/[、,と\s]+/).filter(Boolean);
+      items.forEach(t => data.shopping.unshift({ id: Date.now() + Math.random(), text: t, done: false }));
+      save();
+      toast(`${items.length}件を追加しました`);
+      render();
+    }
+    function toggleShop(id) {
+      const it = data.shopping.find(x => x.id === id);
+      if (it) it.done = !it.done;
+      save();
+      render();
+    }
+    function clearDoneShop() {
+      data.shopping = data.shopping.filter(x => !x.done);
+      save();
+      toast('チェック済みを削除しました');
+      render();
+    }
+
+    // ====== 2. 時間割PDFアップロード（賢志 / 瑛麻） ======
+    function viewTimetable() {
+      const child = data.activeChild;
+      const info = data.timetables[child];
+      return `
+        <div class="space-y-4 fade-in">
+          <!-- 賢志 / 瑛麻 切替タブ -->
+          <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-2xl shadow-sm">
+            <button onclick="data.activeChild='賢志';save();render()"
+              class="py-2.5 rounded-xl font-bold text-sm transition ${child==='賢志' ? 'bg-[#81B29A] text-white shadow' : 'text-[#6E6156]'}">
+              👦 賢志の時間割
+            </button>
+            <button onclick="data.activeChild='瑛麻';save();render()"
+              class="py-2.5 rounded-xl font-bold text-sm transition ${child==='瑛麻' ? 'bg-[#E07A5F] text-white shadow' : 'text-[#6E6156]'}">
+              👧 瑛麻の時間割
+            </button>
+          </div>
+
+          <!-- 現在の登録状況カード -->
+          <div class="bg-white p-5 rounded-3xl shadow-sm space-y-3 border-t-4 ${child==='賢志' ? 'border-[#81B29A]' : 'border-[#E07A5F]'}">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">リビング表示中のPDF</span>
+              <span class="text-xs text-gray-400">${info.size}</span>
+            </div>
+            <div>
+              <div class="text-base font-bold break-all">📄 ${info.fileName}</div>
+              <div class="text-xs text-gray-500 mt-1">最終更新：${info.updatedAt}</div>
+            </div>
+            ${info.url ? `
+              <a href="${info.url}" target="_blank" class="block text-center w-full py-2.5 bg-[#FAF6F0] rounded-xl text-sm font-bold text-[#3D352E] border border-amber-200">
+                選んだPDFをプレビューする
+              </a>
+            ` : `
+              <div class="text-[11px] text-gray-400 bg-[#FAF6F0] p-2.5 rounded-xl">
+                ※本番ではSupabase StorageのPDF URLと自動同期されます。
+              </div>
+            `}
+          </div>
+
+          <!-- PDF選択・アップロード領域 -->
+          <label class="block bg-white border-2 border-dashed ${child==='賢志' ? 'border-[#81B29A]' : 'border-[#E07A5F]'} rounded-3xl p-6 text-center cursor-pointer active:scale-[0.99] transition shadow-sm">
+            <input type="file" accept="application/pdf,.pdf" class="hidden" onchange="handlePdfUpload(event, '${child}')">
+            <div class="text-4xl mb-2">📤</div>
+            <div class="font-bold text-base text-[#3D352E]">${child}の新しい時間割PDFを選ぶ</div>
+            <div class="text-xs text-gray-500 mt-1">スマホに保存したPDFファイルを選択すると<br>リビングのiPadに上書き反映されます</div>
+            <div class="mt-4 inline-block px-5 py-2.5 rounded-full text-sm font-bold text-white ${child==='賢志' ? 'bg-[#81B29A]' : 'bg-[#E07A5F]'}">
+              ファイルを選択する
+            </div>
+          </label>
+        </div>
+      `;
+    }
+
+    function handlePdfUpload(e, child) {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+        toast('PDFファイルを選択してください');
+        return;
+      }
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}/${String(now.getMonth()+1).padStart(2,'0')}/${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      const sizeKb = Math.max(1, Math.round(file.size / 1024));
+      data.timetables[child] = {
+        fileName: file.name,
+        updatedAt: dateStr,
+        size: `${sizeKb} KB`,
+        url: URL.createObjectURL(file)
+      };
+      save();
+      toast(`${child}の時間割PDFを更新しました！`);
+      render();
+    }
+
+    // ====== 3. スケジュール登録 ======
+    function viewSchedule() {
+      return `
+        <div class="space-y-4 fade-in">
+          <div class="bg-white p-4 rounded-3xl shadow-sm space-y-3">
+            <div class="grid grid-cols-2 gap-2">
+              <select id="sch-who" class="bg-[#FAF6F0] px-3 py-3 rounded-xl text-sm font-bold outline-none">
+                <option>全員</option><option>パパ</option><option>ママ</option><option>賢志</option><option>瑛麻</option>
+              </select>
+              <input id="sch-date" type="date" value="2026-12-13" class="bg-[#FAF6F0] px-3 py-3 rounded-xl text-sm font-bold outline-none">
+            </div>
+            <div class="flex gap-2">
+              <input id="sch-time" type="time" value="16:00" class="bg-[#FAF6F0] px-3 py-3 rounded-xl text-sm font-bold outline-none w-28">
+              <input id="sch-title" type="text" placeholder="予定の内容（例：歯医者）" class="flex-1 bg-[#FAF6F0] px-3 py-3 rounded-xl text-sm outline-none">
+            </div>
+            <button onclick="addSchedule()" class="w-full bg-[#81B29A] text-white py-3.5 rounded-2xl font-bold text-base shadow-sm">
+              ＋ 予定を登録する
+            </button>
+          </div>
+
+          <div class="space-y-2">
+            ${data.schedules.map(s => `
+              <div class="bg-white p-3.5 rounded-2xl shadow-sm flex items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2 text-xs text-gray-500">
+                    <span class="font-bold text-[#E07A5F] bg-amber-50 px-2 py-0.5 rounded-full">${s.who}</span>
+                    <span>${s.date} ${s.time}</span>
+                  </div>
+                  <div class="font-bold text-base mt-1">${s.title}</div>
+                </div>
+                <button onclick="deleteSchedule(${s.id})" class="text-xs text-gray-400 px-2 py-1">削除</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function addSchedule() {
+      const title = document.getElementById('sch-title').value.trim();
+      if (!title) return;
+      data.schedules.unshift({
+        id: Date.now(),
+        who: document.getElementById('sch-who').value,
+        date: document.getElementById('sch-date').value,
+        time: document.getElementById('sch-time').value,
+        title
+      });
+      save();
+      toast('予定を登録しました');
+      render();
+    }
+    function deleteSchedule(id) {
+      data.schedules = data.schedules.filter(x => x.id !== id);
+      save();
+      render();
+    }
+
+    // ====== 4. アラーム設定 ======
+    function viewAlarm() {
+      return `
+        <div class="space-y-4 fade-in">
+          <div class="bg-white p-4 rounded-3xl shadow-sm space-y-3">
+            <div class="flex gap-2">
+              <input id="al-time" type="time" value="07:00" class="bg-[#FAF6F0] px-3 py-3 rounded-xl text-base font-bold outline-none w-32">
+              <input id="al-label" type="text" placeholder="例：ゲームおわり！" class="flex-1 bg-[#FAF6F0] px-3 py-3 rounded-xl text-sm outline-none">
+            </div>
+            <button onclick="addAlarm()" class="w-full bg-[#E07A5F] text-white py-3.5 rounded-2xl font-bold text-base shadow-sm">
+              ＋ アラームを追加する
+            </button>
+          </div>
+
+          <div class="space-y-2.5">
+            ${data.alarms.map(a => `
+              <div class="bg-white p-4 rounded-2xl shadow-sm flex items-center justify-between">
+                <div>
+                  <div class="text-2xl font-bold tracking-wider ${a.enabled ? 'text-[#3D352E]' : 'text-gray-300'}">${a.time}</div>
+                  <div class="text-xs ${a.enabled ? 'text-gray-500' : 'text-gray-300'}">${a.label}</div>
+                </div>
+                <div class="flex items-center gap-3">
+                  <button onclick="deleteAlarm(${a.id})" class="text-xs text-gray-400">削除</button>
+                  <input type="checkbox" ${a.enabled ? 'checked' : ''} onchange="toggleAlarm(${a.id})" class="w-6 h-6 accent-[#81B29A]">
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function addAlarm() {
+      const time = document.getElementById('al-time').value;
+      const label = document.getElementById('al-label').value.trim() || 'アラーム';
+      data.alarms.push({ id: Date.now(), time, label, enabled: true });
+      save();
+      toast('アラームを追加しました');
+      render();
+    }
+    function toggleAlarm(id) {
+      const a = data.alarms.find(x => x.id === id);
+      if (a) a.enabled = !a.enabled;
+      save();
+      render();
+    }
+    function deleteAlarm(id) {
+      data.alarms = data.alarms.filter(x => x.id !== id);
+      save();
+      render();
+    }
+
+    // ====== 5. なんでもノート投稿 ======
+    function viewNote() {
+      return `
+        <div class="space-y-4 fade-in">
+          <div class="bg-white p-4 rounded-3xl shadow-sm space-y-3">
+            <div class="grid grid-cols-2 gap-2">
+              <select id="nt-author" class="bg-[#FAF6F0] px-3 py-2.5 rounded-xl text-sm font-bold outline-none">
+                <option>パパ</option><option>ママ</option><option>賢志</option><option>瑛麻</option>
+              </select>
+              <select id="nt-mood" class="bg-[#FAF6F0] px-3 py-2.5 rounded-xl text-sm font-bold outline-none">
+                <option>🙏 ありがとう</option><option>✨ うれしい</option><option>📣 応援</option><option>💬 お願い</option>
+              </select>
+            </div>
+            <textarea id="nt-text" rows="3" placeholder="家族へのメッセージや感謝をどうぞ"
+              class="w-full bg-[#FAF6F0] px-4 py-3 rounded-2xl text-base outline-none resize-none"></textarea>
+            <button onclick="addNote()" class="w-full bg-[#81B29A] text-white py-3.5 rounded-2xl font-bold text-base shadow-sm">
+              リビングのノートに貼る
+            </button>
+          </div>
+
+          <div class="space-y-2.5">
+            ${data.notes.map(n => `
+              <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-[#E07A5F]">
+                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                  <span class="font-bold text-[#3D352E]">${n.author} ・ ${n.mood}</span>
+                  <span>${new Date(n.date).toLocaleDateString('ja-JP')}</span>
+                </div>
+                <div class="text-sm leading-relaxed">${n.text}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function addNote() {
+      const text = document.getElementById('nt-text').value.trim();
+      if (!text) return;
+      data.notes.unshift({
+        id: Date.now(),
+        author: document.getElementById('nt-author').value,
+        mood: document.getElementById('nt-mood').value,
+        text,
+        date: new Date().toISOString()
+      });
+      save();
+      toast('ノートに貼りました！');
+      render();
+    }
+
+    // ====== 描画 ======
+    function render() {
+      const app = document.getElementById('app');
+      const title = document.getElementById('page-title');
+      if (data.activeTab === 'shopping') { title.textContent = '🛒 買い物リスト'; app.innerHTML = viewShopping(); }
+      else if (data.activeTab === 'timetable') { title.textContent = '📄 時間割PDF登録'; app.innerHTML = viewTimetable(); }
+      else if (data.activeTab === 'schedule') { title.textContent = '📅 スケジュール登録'; app.innerHTML = viewSchedule(); }
+      else if (data.activeTab === 'alarm') { title.textContent = '⏰ アラーム設定'; app.innerHTML = viewAlarm(); }
+      else if (data.activeTab === 'note') { title.textContent = '💌 なんでもノート'; app.innerHTML = viewNote(); }
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === data.activeTab;
+        btn.className = active
+          ? 'nav-btn flex flex-col items-center py-1 px-2 rounded-xl text-[11px] font-bold w-1/5 text-[#E07A5F] bg-amber-50'
+          : 'nav-btn flex flex-col items-center py-1 px-2 rounded-xl text-[11px] font-bold w-1/5 text-[#6E6156]';
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>
